@@ -154,7 +154,61 @@ pub fn android_vulkan_blocklist_reason(info: &wgpu::AdapterInfo) -> Option<&'sta
             return Some("legacy Mali r20p0 and earlier Vulkan drivers return VK_ERROR_FRAGMENTED_POOL");
         }
     }
+    // Apolo Studio: legacy Imagination PowerVR Rogue/GE/GM/GX/SGX Vulkan
+    // drivers on budget MediaTek/Unisoc phones fault inside the driver on
+    // heavy scene loads (template/place open aborts the process); their
+    // OpenGL ES 3 drivers are the stable path, as with Adreno/Mali above.
+    // Modern B-Series (BXM) and DXT parts keep Vulkan.
+    if is_powervr_rogue_gpu(&info.name) {
+        return Some("legacy PowerVR Rogue Vulkan driver faults on heavy scene loads; OpenGL ES is stable");
+    }
     None
+}
+
+/// Apolo Studio GPU class for Android settings tiers: 1 = weak, 2 = mid,
+/// 3 = strong, from the adapter name alone (RAM is combined with this in
+/// `rustudio_settings::android_device_tier`). Unknown mobile GPUs are mid:
+/// strong enough for medium defaults, with Automatic quality as the net.
+pub fn android_gpu_tier_for(name: &str) -> u8 {
+    let n = name.to_ascii_lowercase();
+    if is_powervr_rogue_gpu(name) {
+        return 1;
+    }
+    if let Some(model) = adreno_model_number(name) {
+        return match model {
+            0..=619 => 1,
+            620..=739 => 2,
+            _ => 3,
+        };
+    }
+    if n.contains("mali") {
+        // Mali-G31/G52/G57 entry parts are weak; G610/G615/G710+ are mid;
+        // G715/G720/G925 and Immortalis flagships are strong.
+        if ["g31", "g52", "g57", "g51", "g71", "g72", "g76", "t8", "t7"].iter().any(|p| n.contains(p)) {
+            return 1;
+        }
+        if ["g925", "g720", "g715", "immortalis"].iter().any(|p| n.contains(p)) {
+            return 3;
+        }
+        return 2;
+    }
+    if n.contains("powervr") || n.contains("bxm") || n.contains("dxt") {
+        // BXM-4 entry parts are weak; BXM-8 mid; DXT flagships strong.
+        if n.contains("bxm-4") || n.contains("bxm-2") {
+            return 1;
+        }
+        if n.contains("dxt") {
+            return 3;
+        }
+        return 2;
+    }
+    if n.contains("xclipse") {
+        return if n.contains("920") || n.contains("940") || n.contains("950") { 3 } else { 2 };
+    }
+    if n.contains("maleoon") || n.contains("immortalis") {
+        return 3;
+    }
+    2
 }
 
 // The cache creation guard cannot catch a crash during later compilation or
@@ -637,6 +691,15 @@ impl GpuCaps {
         }
         #[cfg(target_os = "android")]
         {
+            // Apolo Studio: strong-tier phones (flagship GPU + >6 GiB RAM)
+            // start Automatic quality at its full level instead of climbing
+            // from the bottom; weak/mid phones keep the safe low start.
+            if android_gpu_tier_for(&self.name) >= 3
+                && android_total_ram_bytes().is_some_and(|b| b > ANDROID_MID_RAM_BYTES)
+                && usize::BITS == 64
+            {
+                return None;
+            }
             return Some(format!("Android mobile GPU ({})", self.name));
         }
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -920,6 +983,9 @@ pub fn lowend_override() -> Option<bool> {
 /// Decide weak-GPU mode for this device and log it under `rustudio::gpu`.
 /// Returns whether it is on.
 pub fn decide_lowend(caps: &GpuCaps) -> bool {
+    // Apolo Studio: publish the GPU class so Android settings defaults
+    // (resolution/detail/fps/...) follow the device tier.
+    rustudio_core::rustudio_settings::set_android_gpu_tier(android_gpu_tier_for(&caps.name));
     GLOBAL_VRAM_BYTES.store(caps.vram_bytes.unwrap_or(0), Ordering::Relaxed);
     GLOBAL_LOW_VRAM.store(caps.is_low_vram(), Ordering::Relaxed);
     GLOBAL_DISCRETE.store(caps.device_type == wgpu::DeviceType::DiscreteGpu, Ordering::Relaxed);
@@ -1228,6 +1294,30 @@ pub fn pop_error_scope(scope: wgpu::ErrorScopeGuard) -> Option<wgpu::Error> {
                 None
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod apolo_tier_tests {
+    use super::*;
+
+    #[test]
+    fn android_gpu_tiers_follow_the_adapter_name() {
+        assert_eq!(android_gpu_tier_for("Mali-G52 MC2"), 1);
+        assert_eq!(android_gpu_tier_for("Mali-G57 MC2"), 1);
+        assert_eq!(android_gpu_tier_for("Mali-G610 MC4"), 2);
+        assert_eq!(android_gpu_tier_for("Mali-G720 MC7"), 3);
+        assert_eq!(android_gpu_tier_for("Immortalis-G925"), 3);
+        assert_eq!(android_gpu_tier_for("Adreno (TM) 505"), 1);
+        assert_eq!(android_gpu_tier_for("Adreno (TM) 619"), 1);
+        assert_eq!(android_gpu_tier_for("Adreno (TM) 642L"), 2);
+        assert_eq!(android_gpu_tier_for("Adreno (TM) 740"), 3);
+        assert_eq!(android_gpu_tier_for("Adreno (TM) 830"), 3);
+        assert_eq!(android_gpu_tier_for("PowerVR Rogue GE8320"), 1);
+        assert_eq!(android_gpu_tier_for("PowerVR B-Series BXM-8-256"), 2);
+        assert_eq!(android_gpu_tier_for("PowerVR DXT-48-1536"), 3);
+        assert_eq!(android_gpu_tier_for("Xclipse 940"), 3);
+        assert_eq!(android_gpu_tier_for("Some Unknown GPU"), 2);
     }
 }
 
