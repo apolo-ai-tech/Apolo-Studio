@@ -1341,6 +1341,93 @@ pub fn weak_gpu() -> bool {
     WEAK_GPU.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+// ---------------------------------------------------------------------------
+// Apolo Studio: Android device tiers.
+//
+// One set of Android defaults cannot serve a 3 GB Unisoc phone and a
+// flagship: the old defaults left shading detail on High (MSAA + material
+// maps + light grid), bloom on and the frame limit unlimited on every
+// phone, which is how opening a template could abort the GPU driver and
+// close the app on weak devices (upstream issue #136), while strong phones
+// were capped at 50% 3D resolution. The tier combines total RAM (read
+// here) with a GPU class set by rustudio-render once the adapter is known.
+
+/// Android device tier: 1 = weak, 2 = mid, 3 = strong.
+static ANDROID_GPU_TIER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Called by rustudio-render (`gpu_caps::decide_lowend`) with the GPU class
+/// it derived from the adapter name, so settings defaults can follow it.
+pub fn set_android_gpu_tier(tier: u8) {
+    ANDROID_GPU_TIER.store(tier.min(3), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Total device RAM in bytes on Android (`/proc/meminfo`), read once.
+pub fn android_total_ram_bytes() -> Option<u64> {
+    #[cfg(target_os = "android")]
+    {
+        static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+        *TOTAL.get_or_init(|| {
+            let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+            let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
+            let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+            (kb > 0).then_some(kb.saturating_mul(1024))
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        None
+    }
+}
+
+/// Effective Android tier (1 weak, 2 mid, 3 strong): the weaker of the RAM
+/// class and the GPU class, so a strong GPU in a 3 GB phone (or the reverse)
+/// still gets defaults it can sustain. 32-bit builds are always weak (4 GiB
+/// address space). Unknown inputs fall back to mid.
+pub fn android_device_tier() -> u8 {
+    if !cfg!(target_os = "android") {
+        return 2;
+    }
+    if usize::BITS == 32 {
+        return 1;
+    }
+    let ram_tier = match android_total_ram_bytes() {
+        Some(b) if b <= 4 * 1024 * 1024 * 1024 => 1,
+        Some(b) if b <= 6 * 1024 * 1024 * 1024 => 2,
+        Some(_) => 3,
+        None => 2,
+    };
+    let gpu_tier = ANDROID_GPU_TIER.load(std::sync::atomic::Ordering::Relaxed);
+    if gpu_tier == 0 { ram_tier } else { ram_tier.min(gpu_tier) }
+}
+
+/// Session safety floor: set when Android reports memory pressure
+/// (onTrimMemory/onLowMemory). While on, the heavy Performance rows read at
+/// their floor values so the next place load cannot push the driver into an
+/// OOM abort. The user's saved choices are untouched and return next launch.
+static LOW_MEMORY_SESSION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_low_memory_session(on: bool) {
+    LOW_MEMORY_SESSION.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn low_memory_session() -> bool {
+    LOW_MEMORY_SESSION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The floor value a Performance row reads at under memory pressure.
+fn low_memory_floor(key: &str) -> Option<&'static str> {
+    match key {
+        "resolution" => Some("50"),
+        "detail" => Some("low"),
+        "ssao" => Some("off"),
+        "shadows" => Some("off"),
+        "grass" => Some("off"),
+        "bloom" => Some("off"),
+        "fps" => Some("30"),
+        _ => None,
+    }
+}
+
 /// A Performance/Interface Choice row's default when nothing is saved or set.
 fn choice_default(key: &str) -> Option<&'static str> {
     match key {
@@ -1359,13 +1446,35 @@ fn choice_default(key: &str) -> Option<&'static str> {
         };
     }
     if cfg!(target_os = "android") {
-        return match key {
-            "quality" => Some("automatic"),
-            "resolution" => Some("50"),
-            "ssao" => Some("off"),
-            "shadows" => Some("reduced"),
-            "grass" => Some("reduced"),
-            "present" => Some("mailbox"),
+        // Apolo Studio device tiers (see android_device_tier): weak phones
+        // start light enough to open places without driver OOM aborts;
+        // strong phones get full resolution and detail instead of the old
+        // one-size 50% cap. "quality" stays Automatic on weak/mid so the
+        // frame-rate manager can still trade quality for smoothness.
+        return match (android_device_tier(), key) {
+            (_, "quality") => Some("automatic"),
+            (1, "resolution") => Some(if android_total_ram_bytes().is_some_and(|b| b <= 3 * 1024 * 1024 * 1024) { "33" } else { "50" }),
+            (2, "resolution") => Some("75"),
+            (_, "resolution") => Some("100"),
+            (1, "detail") => Some("low"),
+            (2, "detail") => Some("medium"),
+            (_, "detail") => Some("high"),
+            (3, "ssao") => Some("on"),
+            (_, "ssao") => Some("off"),
+            (1, "shadows") => Some("off"),
+            (2, "shadows") => Some("reduced"),
+            (_, "shadows") => Some("full"),
+            (1, "grass") => Some("off"),
+            (2, "grass") => Some("reduced"),
+            (_, "grass") => Some("full"),
+            (3, "bloom") => Some("on"),
+            (_, "bloom") => Some("off"),
+            (1, "fps") => Some("30"),
+            (2, "fps") => Some("60"),
+            (_, "fps") => Some("90"),
+            (1, "present") => Some("fifo"),
+            (_, "present") => Some("mailbox"),
+            (1, "idle") => Some("pause"),
             _ => None,
         };
     }
@@ -1376,10 +1485,49 @@ fn choice_default(key: &str) -> Option<&'static str> {
     (key == "quality").then_some("automatic")
 }
 
+#[cfg(test)]
+mod apolo_tier_tests {
+    use super::*;
+
+    #[test]
+    fn low_memory_floor_covers_the_heavy_rows() {
+        for key in ["resolution", "detail", "ssao", "shadows", "grass", "bloom", "fps"] {
+            let floor = low_memory_floor(key).expect("floor");
+            let o = opt(key);
+            let OptKind::Choice(items) = o.kind else { panic!("{key} is a choice") };
+            assert!(items.iter().any(|(id, _)| *id == floor), "{key} floor {floor} is a real choice");
+        }
+        assert_eq!(low_memory_floor("quality"), None);
+        assert_eq!(low_memory_floor("rotation_lock"), None);
+    }
+
+    #[test]
+    fn tier_defaults_are_real_choices() {
+        // Every tiered Android default must name a choice that exists, or
+        // performance_choice would silently fall back to the first item.
+        if cfg!(target_os = "android") {
+            for key in ["quality", "resolution", "detail", "ssao", "shadows", "grass", "bloom", "fps", "present"] {
+                let v = choice_default(key).expect("android default");
+                let o = opt(key);
+                let OptKind::Choice(items) = o.kind else { panic!("{key} is a choice") };
+                assert!(items.iter().any(|(id, _)| *id == v), "{key} default {v} is a real choice");
+            }
+        }
+    }
+}
+
 pub fn performance_choice(key: &str) -> usize {
     let o = opt(key);
     let OptKind::Choice(items) = o.kind else { return 0 };
-    let value = env(o.env)
+    // Apolo Studio memory-pressure floor: an explicit env override still
+    // wins, but saved/default heavy values read at their floor until the
+    // next launch (see set_low_memory_session).
+    let floor = (cfg!(target_os = "android") && low_memory_session() && env(o.env).is_none())
+        .then(|| low_memory_floor(key))
+        .flatten();
+    let value = floor
+        .map(str::to_owned)
+        .or_else(|| env(o.env))
         .or_else(|| saved(key)?.as_str().map(str::to_owned))
         .or_else(|| choice_default(key).map(str::to_owned));
     items.iter().position(|(id, _)| Some(*id) == value.as_deref()).unwrap_or(0)

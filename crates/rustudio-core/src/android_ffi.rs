@@ -1,4 +1,4 @@
-//! JNI bridge to the Android host activity (`io.github.rippelz.rustudio.RustudioActivity`).
+//! JNI bridge to the Android host activity (`io.github.apoloaitech.apolostudio.RustudioActivity`).
 //!
 //! Only compiled for `target_os = "android"`. Initialized once in
 //! `crates/rustudio-android/src/lib.rs` (`android_main`) with the JVM and
@@ -145,6 +145,12 @@ pub fn resource_dir() -> Option<PathBuf> {
 
 pub fn set_low_memory(low: bool) {
     LOW_MEMORY.store(low, Ordering::Relaxed);
+    if low {
+        // Apolo Studio: memory pressure also engages the session quality
+        // floor, so the next place/template load reads light defaults
+        // instead of pushing a fragile GPU driver into an OOM abort.
+        crate::rustudio_settings::set_low_memory_session(true);
+    }
 }
 
 unsafe fn clear_exc(env: *mut JNIEnv) -> bool {
@@ -716,7 +722,7 @@ pub fn finish_activity() {
 }
 
 /// Returns the user-accessible external logs directory
-/// (`Android/data/io.github.rippelz.rustudio/files/Logs`).
+/// (`Android/data/io.github.apoloaitech.apolostudio/files/Logs`).
 pub fn logs_dir() -> Option<PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| call_string("getExternalLogsDir").map(PathBuf::from))
@@ -855,7 +861,7 @@ pub fn open_path(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
-/// Copies a saved PNG screenshot into Android's shared `Pictures/Rustudio`
+/// Copies a saved PNG screenshot into Android's shared `Pictures/Apolo Studio`
 /// gallery via `MediaStore` (API 29+). Returns the gallery path when published.
 pub fn save_screenshot_to_gallery(path: &std::path::Path) -> Option<String> {
     let path_str = path.to_str()?;
