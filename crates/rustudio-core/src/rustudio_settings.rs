@@ -1397,7 +1397,11 @@ pub fn android_device_tier() -> u8 {
         None => 2,
     };
     let gpu_tier = ANDROID_GPU_TIER.load(std::sync::atomic::Ordering::Relaxed);
-    if gpu_tier == 0 { ram_tier } else { ram_tier.min(gpu_tier) }
+    // Until the renderer reports the GPU class, never start at strong-tier
+    // defaults on RAM alone: a big-RAM phone with a weak GPU would load its
+    // first place at 100% resolution with SSAO/bloom and can abort the
+    // driver before the GPU tier is known.
+    if gpu_tier == 0 { ram_tier.min(2) } else { ram_tier.min(gpu_tier) }
 }
 
 /// Session safety floor: set when Android reports memory pressure
