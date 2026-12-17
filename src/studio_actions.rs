@@ -1498,14 +1498,14 @@ impl Editor {
         if self.start.visible {
             if let Some(j) = self.cloud.join.as_ref().filter(|j| j.error.is_none()) {
                 let target = if j.name.is_empty() { format!("Place {}", j.place) } else { j.name.clone() };
-                return format!("Opening {target}… - Rustudio");
+                return format!("Opening {target}… - Apolo Studio");
             }
             return "Rustudio".into();
         }
         let doc = &self.game.doc;
         let name = if doc.title.is_empty() { "Untitled" } else { &doc.title };
         let dirty = if doc.dirty() { "• " } else { "" };
-        format!("{dirty}{name}{details} - Rustudio")
+        format!("{dirty}{name}{details} - Apolo Studio")
     }
 
     /// The menu bar: Studio's menus in Studio's order.
@@ -1982,7 +1982,7 @@ impl Editor {
                     let title_font = egui::FontId::proportional(20.0);
                     let pill_font = egui::FontId::proportional(11.5);
                     let title_w = ui.fonts_mut(|f| {
-                        f.layout_no_wrap("rustudio".into(), title_font.clone(), theme::text())
+                        f.layout_no_wrap("Apolo Studio".into(), title_font.clone(), theme::text())
                             .size()
                             .x
                     });
@@ -1996,7 +1996,7 @@ impl Editor {
                     ui.horizontal(|ui| {
                         ui.add_space(lead);
                         ui.label(
-                            RichText::new("rustudio")
+                            RichText::new("Apolo Studio")
                                 .size(20.0)
                                 .strong()
                                 .color(theme::text()),
