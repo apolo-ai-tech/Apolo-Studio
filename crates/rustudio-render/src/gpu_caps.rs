@@ -193,9 +193,14 @@ pub fn android_gpu_tier_for(name: &str) -> u8 {
         return 2;
     }
     if n.contains("powervr") || n.contains("bxm") || n.contains("dxt") {
-        // BXM-4 entry parts are weak; BXM-8 mid; DXT flagships strong.
+        // BXM-4 entry parts are weak; BXM-8-128/256 (e.g. Dimensity 7060
+        // phones) are weak too — mid-tier defaults OOM-aborted place loads
+        // there; only BXM-8-512+ counts as mid. DXT flagships strong.
         if n.contains("bxm-4") || n.contains("bxm-2") {
             return 1;
+        }
+        if n.contains("bxm-8") {
+            return if n.contains("512") || n.contains("1024") { 2 } else { 1 };
         }
         if n.contains("dxt") {
             return 3;
