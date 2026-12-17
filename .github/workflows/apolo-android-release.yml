@@ -30,7 +30,7 @@ env:
 jobs:
   build:
     name: Build ${{ matrix.abi }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     runs-on: ubuntu-latest
     env:
       # secrets context is not available in step `if:` expressions;
@@ -43,9 +43,18 @@ jobs:
           - abi: arm64-v8a
             target: aarch64-linux-android
             flag: --arm64
+            cargo_jobs: "4"
+            lto: "fat"
+            codegen_units: "1"
           - abi: armeabi-v7a
             target: armv7-linux-androideabi
             flag: --arm32
+            # fat LTO + codegen-units=1 OOM-killed the hosted runner on the
+            # 32-bit link; thin LTO with more codegen units and fewer
+            # parallel jobs keeps the link inside runner memory.
+            cargo_jobs: "2"
+            lto: "thin"
+            codegen_units: "8"
     steps:
       - uses: actions/checkout@v5
 
@@ -87,8 +96,19 @@ jobs:
             echo "No ANDROID_KEYSTORE_BASE64 secret: build-apk.sh will generate a release keystore"
           fi
 
+      - name: Add swap for the LTO link
+        run: |
+          sudo fallocate -l 10G /swapfile-apolo
+          sudo chmod 600 /swapfile-apolo
+          sudo mkswap /swapfile-apolo
+          sudo swapon /swapfile-apolo
+          free -h
+
       - name: Build signed APK
         env:
+          CARGO_BUILD_JOBS: ${{ matrix.cargo_jobs }}
+          CARGO_PROFILE_RELEASE_ANDROID_LTO: ${{ matrix.lto }}
+          CARGO_PROFILE_RELEASE_ANDROID_CODEGEN_UNITS: ${{ matrix.codegen_units }}
           ANDROID_KEYSTORE: ${{ runner.temp }}/apolo-signing/apolo-release.keystore
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS || 'apolo-studio' }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'apolo' }}
