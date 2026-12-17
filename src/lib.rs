@@ -196,7 +196,7 @@ usage: rustudio [FILE] [--demo] [--play] [--screenshot OUT.png] [--self-test OUT
   --play-host IP:PORT --play-invite FILE
                        host a private network Play session and create a new invite
   --play-connect IP:PORT --play-invite FILE
-                       join a trusted Rustudio host with its private invite
+                       join a trusted Apolo Studio host with its private invite
   --play-only          --no-ui --play
   --overlays           with --no-ui in Edit state: keep the editor's overlays
   --headless           no window, no compositor, no display server (no gamescope
@@ -617,7 +617,7 @@ pub fn run() -> eframe::Result<()> {
         std::env::consts::ARCH,
     );
     log::info!(
-        "Rustudio {} ({}) on {}/{}",
+        "Apolo Studio {} ({}) on {}/{}",
         env!("CARGO_PKG_VERSION"),
         option_env!("RUSTUDIO_GIT_SHA")
             .or(option_env!("RUSTUDIO_GIT"))
@@ -1416,9 +1416,12 @@ pub fn run() -> eframe::Result<()> {
     // rustudio's own options: likewise only for runs a person drives, never
     // under RUSTUDIO_DETERMINISTIC (crates/rustudio-core/src/rustudio_settings.rs).
     rustudio_core::rustudio_settings::init(layout_store::enabled(&harness));
-    if layout_store::enabled(&harness) {
-        android_bridge::set_orientation(rustudio_core::rustudio_settings::rotation_lock_mode());
-    }
+    // Apolo Studio: do NOT apply the saved rotation lock here. Applying it
+    // before the window/surface exists makes Android flip the orientation
+    // while eframe/wgpu are still initializing, which kills the process on
+    // some devices (upstream issue #184: app opens, rotates, closes, on
+    // every launch). The orientation is applied once after the first frame
+    // is presented (src/native_loop.rs), when the surface is stable.
     // RusTudio Addons: built-in themes always load; Desktop user addons auto-load
     // only for interactive, non-deterministic runs unless opted in via --addon / --with-addons.
     addons::init(addons::discovery_config_for_harness(&harness, layout_store::enabled(&harness)));
@@ -1434,8 +1437,8 @@ pub fn run() -> eframe::Result<()> {
         height: 64,
     };
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("rustudio")
-        .with_app_id("rustudio")
+        .with_title("Apolo Studio")
+        .with_app_id("apolo-studio")
         .with_icon(icon);
     if !harness.run.no_ui && window_chrome::enabled() {
         viewport = viewport.with_decorations(false);

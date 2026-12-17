@@ -147,7 +147,7 @@ pub const PAGES: &[&str] = &["Studio", "Selection", "Script Editor", "Diagnostic
 
 /// The page after Studio's: rustudio's own options (crates/rustudio-core/src/rustudio_settings.rs).
 pub const RUSTUDIO_PAGE: usize = PAGES.len();
-const RUSTUDIO_PAGE_NAME: &str = "rustudio";
+const RUSTUDIO_PAGE_NAME: &str = "Apolo Studio";
 
 fn page_name(i: usize) -> &'static str {
     PAGES.get(i).copied().unwrap_or(RUSTUDIO_PAGE_NAME)
@@ -901,7 +901,8 @@ impl Dialog {
             || (o.key == "rotation_lock" && "screen orientation".contains(&q))
             || o.cat.to_lowercase().contains(&q)
             || o.label.to_lowercase().contains(&q)
-            || RUSTUDIO_PAGE_NAME.contains(&q)
+            || RUSTUDIO_PAGE_NAME.to_lowercase().contains(&q)
+            || "rustudio".contains(&q)
     }
 
     pub fn ui(&mut self, ctx: &egui::Context) {

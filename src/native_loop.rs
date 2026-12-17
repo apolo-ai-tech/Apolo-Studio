@@ -65,6 +65,11 @@ struct GraphicsStartup {
     path: std::path::PathBuf,
     gles: bool,
     fell_back: bool,
+    /// Consecutive launches that died before the first redraw (this launch
+    /// included once it writes its marker). Two or more means something in
+    /// startup itself is fatal on this device — on Android the prime suspect
+    /// is a saved rotation lock flipping the surface during graphics init.
+    interrupted: u32,
 }
 
 #[cfg(any(test, target_os = "android"))]
@@ -76,7 +81,16 @@ impl GraphicsStartup {
 
     fn begin_with_pref(path: std::path::PathBuf, pref: AndroidGraphicsPref) -> Self {
         let previous = std::fs::read_to_string(&path).unwrap_or_default();
-        let prev = previous.trim();
+        let prev_raw = previous.trim();
+        // Marker format: "<state>" or "<state>:<interrupted-launch-count>".
+        let (prev, prev_interrupted) = match prev_raw.rsplit_once(':') {
+            Some((state, n)) if state.starts_with("starting-") => {
+                (state, n.parse::<u32>().unwrap_or(0))
+            }
+            _ => (prev_raw, 0),
+        };
+        let was_interrupted = prev.starts_with("starting-");
+        let interrupted = if was_interrupted { prev_interrupted + 1 } else { 0 };
         let preferred_gles = pref.prefers_gles();
         let fell_back = if preferred_gles {
             matches!(prev, "starting-gles" | "vulkan-ok")
@@ -85,18 +99,36 @@ impl GraphicsStartup {
         };
         let gles = if fell_back { !preferred_gles } else { preferred_gles };
         let state = if gles { "starting-gles" } else { "starting-vulkan" };
-        let _ = std::fs::write(&path, state);
+        let marker = if interrupted > 0 {
+            format!("{state}:{interrupted}")
+        } else {
+            state.to_string()
+        };
+        let _ = std::fs::write(&path, &marker);
         log::info!(
             target: "rustudio::gpu",
-            "Android graphics startup: {state} (pref: {pref:?}, fell_back: {fell_back}, previous: {prev})"
+            "Android graphics startup: {marker} (pref: {pref:?}, fell_back: {fell_back}, previous: {prev_raw})"
         );
-        Self { path, gles, fell_back }
+        Self { path, gles, fell_back, interrupted }
+    }
+
+    /// True when startup itself keeps dying before the first frame. The
+    /// caller then resets the saved rotation lock to Auto (safe mode) so a
+    /// fatal orientation flip cannot crash-loop every launch.
+    fn orientation_safe_mode(&self) -> bool {
+        self.interrupted >= 2
     }
 
     fn resuming(&self) {
         // Surface recreation can also crash inside a driver. Only arm this
         // marker when foregrounding, never for an ordinary background kill.
-        let _ = std::fs::write(&self.path, if self.gles { "starting-gles" } else { "starting-vulkan" });
+        let state = if self.gles { "starting-gles" } else { "starting-vulkan" };
+        let marker = if self.interrupted > 0 {
+            format!("{state}:{}", self.interrupted)
+        } else {
+            state.to_string()
+        };
+        let _ = std::fs::write(&self.path, marker);
     }
 
     fn first_redraw(&self) {
@@ -199,6 +231,16 @@ pub fn run(
             {
                 let pref = AndroidGraphicsPref::from_graphics_mode(crate::studio_settings::graphics_mode());
                 let startup = GraphicsStartup::begin_with_pref(android_graphics_startup_path(), pref);
+                if startup.orientation_safe_mode()
+                    && rustudio_core::rustudio_settings::rotation_lock_mode() != 0
+                {
+                    log::warn!(
+                        target: "rustudio::gpu",
+                        "Apolo Studio safe mode: {} interrupted startups in a row; resetting rotation lock to Auto so the app can open",
+                        startup.interrupted
+                    );
+                    rustudio_core::rustudio_settings::set_rotation_lock_mode(0);
+                }
                 setup.instance_descriptor.backends = if startup.gles { Backends::GL } else { Backends::VULKAN };
                 Some(startup)
             }
@@ -577,6 +619,13 @@ impl ApplicationHandler<UserEvent> for NativeLoop<'_> {
             if let Some(startup) = &self.graphics_startup {
                 startup.first_redraw();
             }
+            // Apolo Studio: apply the saved rotation lock only now — the
+            // surface exists and the first frame has been presented, so the
+            // orientation change recreates a stable surface instead of
+            // racing graphics initialization (upstream issue #184).
+            crate::android_bridge::set_orientation(
+                rustudio_core::rustudio_settings::rotation_lock_mode(),
+            );
         }
         if idle_wheel && !event_loop.exiting() {
             self.eframe.window_event(event_loop, id, WindowEvent::RedrawRequested);
@@ -965,6 +1014,33 @@ mod tests {
         let retry = launch();
         assert!(!retry.gles);
         retry.first_redraw();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn android_repeated_interrupted_startups_trigger_orientation_safe_mode() {
+        let path = std::env::temp_dir().join(format!("rustudio-graphics-loop-{}.state", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let launch = || GraphicsStartup::begin(path.clone());
+
+        let first = launch();
+        assert_eq!(first.interrupted, 0);
+        assert!(!first.orientation_safe_mode());
+        // Process dies before first_redraw (e.g. rotation flip during init).
+        let second = launch();
+        assert_eq!(second.interrupted, 1);
+        assert!(!second.orientation_safe_mode());
+        // Dies again on the fallback backend: safe mode must engage so the
+        // caller can reset the rotation lock instead of crash-looping.
+        let third = launch();
+        assert_eq!(third.interrupted, 2);
+        assert!(third.orientation_safe_mode());
+        // A healthy first frame clears the streak.
+        third.first_redraw();
+        let healthy = launch();
+        assert_eq!(healthy.interrupted, 0);
+        assert!(!healthy.orientation_safe_mode());
+        healthy.first_redraw();
         assert!(!path.exists());
     }
 

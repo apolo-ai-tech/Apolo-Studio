@@ -19,7 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const FEED: &str = "https://api.github.com/repos/rustudio-org/rustudio/releases/latest";
 /// Android early-release beta manifest hosted on web.rustudio.org.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-const ANDROID_FEED: &str = "https://web.rustudio.org/android/latest.json";
+const ANDROID_FEED: &str = "https://github.com/apolo-ai-tech/Apolo-Studio/releases/latest/download/latest.json";
 const SNOOZE: Duration = Duration::from_secs(12 * 3600);
 
 #[derive(Clone)]
@@ -228,7 +228,7 @@ impl Updater {
                         // Header: logo, title and subtitle, close.
                         let (title, subtitle) = match &stage {
                             Stage::Checking { .. } => ("Checking for updates…".to_string(), format!("Current version {ours}")),
-                            Stage::UpToDate(_) => ("You're up to date".to_string(), format!("Rustudio {ours} is the latest build.")),
+                            Stage::UpToDate(_) => ("You're up to date".to_string(), format!("Apolo Studio {ours} is the latest build.")),
                             Stage::Available(r) => {
                                 let sub = if r.version_code > 0 && r.version == ours {
                                     format!("{ours} (build {})", r.version_code)
@@ -646,7 +646,7 @@ fn check_android() -> Result<Option<Release>, String> {
         .or_else(|| (abi == "arm64-v8a").then(|| apks.get("arm64-v8a")).flatten());
     let (asset, sha256) = match entry {
         Some(e) => {
-            let name = e["name"].as_str().unwrap_or("rustudio-update.apk").to_string();
+            let name = e["name"].as_str().unwrap_or("apolo-studio-update.apk").to_string();
             let dl_url = e["url"].as_str().map(str::to_string);
             let sum = e["sha256"].as_str().map(|s| s.trim().to_ascii_lowercase());
             (dl_url.map(|u| (name, u)), sum)
