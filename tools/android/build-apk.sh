@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a signed Android APK for Rustudio using the Android SDK/NDK directly
+# Builds a signed Android APK for Apolo Studio using the Android SDK/NDK directly
 # (no Gradle required).
 
 #   tools/android/build-apk.sh                 # arm64-v8a release APK (real devices)
@@ -8,7 +8,7 @@
 #   tools/android/build-apk.sh --universal     # arm64-v8a + x86_64 APK
 #   tools/android/build-apk.sh --profile agent # faster incremental build profile
 
-# Output: target/android/rustudio-<version>-<abi>.apk
+# Output: target/android/apolo-studio-<version>-<abi>.apk
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -105,6 +105,10 @@ STAGE="$OUT/stage-$OUT_SUFFIX"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/res" "$STAGE/assets/resources" "$STAGE/classes" "$STAGE/dex" "$STAGE/apk/lib"
 
+# 0. Generate the Apolo Studio icons the Rust build embeds (include_bytes!).
+chmod +x "$ROOT/tools/android/gen-icons.sh"
+"$ROOT/tools/android/gen-icons.sh" "$ROOT/assets/icons"
+
 # 1. Build Rust shared libraries for each requested ABI.
 for ABI in "${ABIS[@]}"; do
     case "$ABI" in
@@ -142,11 +146,21 @@ for ABI in "${ABIS[@]}"; do
     CXX_BIN="$TOOLCHAIN/${CLANG_PREFIX}-clang++"
     AR_BIN="$TOOLCHAIN/llvm-ar"
 
+    # Apolo Studio: per-ABI codegen. arm64 uses the generic baseline so the
+    # APK runs on every 64-bit phone; 32-bit ARM (weak/old phones) gets
+    # NEON, which every Android 9+ ARMv7 device ships.
+    case "$ABI" in
+        arm64-v8a)   APOLO_RUSTFLAGS="-C target-cpu=generic" ;;
+        armeabi-v7a) APOLO_RUSTFLAGS="-C target-feature=+neon" ;;
+        *)           APOLO_RUSTFLAGS="-C target-cpu=generic" ;;
+    esac
+
     env \
         "CC_${ENV_KEY}=$CC_BIN" \
         "CXX_${ENV_KEY}=$CXX_BIN" \
         "AR_${ENV_KEY}=$AR_BIN" \
         "${CARGO_LINKER_VAR}=$CC_BIN" \
+        "RUSTFLAGS=${RUSTFLAGS:-} $APOLO_RUSTFLAGS" \
         cargo build -p rustudio-android --profile "$PROFILE" $LOCKED --target "$RUST_TARGET"
 
     SO_SRC="$ROOT/target/$RUST_TARGET/$PROFILE/librustudio_android.so"
@@ -171,18 +185,22 @@ sed \
     -e "s/@VERSION_NAME@/$VERSION/g" \
     "$ROOT/tools/android/AndroidManifest.xml" > "$STAGE/AndroidManifest.xml"
 
-# 3. Stage launcher icons from existing assets/icons/.
+# 3. Generate Apolo Studio launcher icons (sun logo) and stage them.
+# gen-icons.sh renders assets/icons/apolo-studio.svg (via the Pillow
+# generator in tools/android/gen_icons.py) into assets/icons/*.png before
+# the Rust build embeds apolo-studio-256.png, so no binary icons are kept
+# in git. It runs before step 1's cargo build via the hook below.
 mkdir -p \
     "$STAGE/res/mipmap-mdpi" \
     "$STAGE/res/mipmap-hdpi" \
     "$STAGE/res/mipmap-xhdpi" \
     "$STAGE/res/mipmap-xxhdpi" \
     "$STAGE/res/mipmap-xxxhdpi"
-cp "$ROOT/assets/icons/rustudio-48.png"  "$STAGE/res/mipmap-mdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-64.png"  "$STAGE/res/mipmap-hdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-128.png" "$STAGE/res/mipmap-xhdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-128.png" "$STAGE/res/mipmap-xxhdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-256.png" "$STAGE/res/mipmap-xxxhdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/apolo-studio-48.png"  "$STAGE/res/mipmap-mdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/apolo-studio-72.png"  "$STAGE/res/mipmap-hdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/apolo-studio-96.png"  "$STAGE/res/mipmap-xhdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/apolo-studio-144.png" "$STAGE/res/mipmap-xxhdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/apolo-studio-192.png" "$STAGE/res/mipmap-xxxhdpi/ic_launcher.png"
 
 # 4. Stage bundled runtime resources (extracted on launch by RustudioActivity).
 cp "$ROOT/api-dump.json" "$STAGE/assets/resources/api-dump.json"
@@ -196,7 +214,7 @@ javac \
     --release 11 \
     -classpath "$ANDROID_JAR" \
     -d "$STAGE/classes" \
-    "$ROOT"/tools/android/java/io/github/rippelz/rustudio/*.java
+    "$ROOT"/tools/android/java/io/github/apoloaitech/apolostudio/*.java
 
 "$BUILD_TOOLS/d8" \
     --min-api "$API_LEVEL" \
@@ -235,26 +253,31 @@ fi
 ALIGNED_APK="$STAGE/aligned.apk"
 "$BUILD_TOOLS/zipalign" -f -p 4 "$STAGE/unaligned.apk" "$ALIGNED_APK"
 
-KEYSTORE="${ANDROID_KEYSTORE:-$HOME/.android/debug.keystore}"
-KS_PASS="${ANDROID_KEYSTORE_PASS:-android}"
-KEY_ALIAS="${ANDROID_KEY_ALIAS:-androiddebugkey}"
-KEY_PASS="${ANDROID_KEY_PASS:-android}"
+# Apolo Studio release signing: the workflow supplies ANDROID_KEYSTORE (from
+# secrets) for a stable signature; when none is supplied we generate a
+# proper release keystore here so the APK is still release-signed (never
+# the Android debug key). Keep the generated keystore: future updates must
+# be signed with the same key to install over this build.
+KEYSTORE="${ANDROID_KEYSTORE:-$HOME/.android/apolo-release.keystore}"
+KS_PASS="${ANDROID_KEYSTORE_PASS:-apolo-studio}"
+KEY_ALIAS="${ANDROID_KEY_ALIAS:-apolo}"
+KEY_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
 
 if [ ! -f "$KEYSTORE" ]; then
     mkdir -p "$(dirname "$KEYSTORE")"
-    echo "==> Generating debug keystore at $KEYSTORE"
+    echo "==> Generating Apolo Studio release keystore at $KEYSTORE"
     keytool -genkeypair -v \
         -keystore "$KEYSTORE" \
         -storepass "$KS_PASS" \
         -alias "$KEY_ALIAS" \
         -keypass "$KEY_PASS" \
         -keyalg RSA \
-        -keysize 2048 \
+        -keysize 4096 \
         -validity 10000 \
-        -dname "CN=Rustudio Debug,O=Rustudio,C=US" >/dev/null 2>&1
+        -dname "CN=Apolo Studio,O=Apolo Studio,C=BR" >/dev/null 2>&1
 fi
 
-FINAL_APK="$OUT/rustudio-${VERSION}-${OUT_SUFFIX}.apk"
+FINAL_APK="$OUT/apolo-studio-${VERSION}-${OUT_SUFFIX}.apk"
 "$BUILD_TOOLS/apksigner" sign \
     --ks "$KEYSTORE" \
     --ks-pass "pass:$KS_PASS" \
@@ -263,6 +286,6 @@ FINAL_APK="$OUT/rustudio-${VERSION}-${OUT_SUFFIX}.apk"
     --out "$FINAL_APK" \
     "$ALIGNED_APK"
 
-"$BUILD_TOOLS/apksigner" verify "$FINAL_APK"
+"$BUILD_TOOLS/apksigner" verify --print-certs "$FINAL_APK"
 
 echo "$FINAL_APK"
