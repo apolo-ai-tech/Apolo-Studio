@@ -86,7 +86,7 @@ pub fn android_main(app: AndroidApp) {
         Err(error) => {
             log::error!(target: "rustudio::android", "Rustudio Android startup or event loop failed: {error}");
             rustudio_core::android_telemetry::flush_now();
-            let mut body = format!("Rustudio could not start:\n\n{error}");
+            let mut body = format!("Apolo Studio could not start:\n\n{error}");
             if let Some(log_path) = rustudio_core::diagnostics::path() {
                 body.push_str(&format!("\n\nDiagnostic log:\n{}", log_path.display()));
             }
@@ -97,7 +97,7 @@ pub fn android_main(app: AndroidApp) {
 
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeMouseCapture(
+pub extern "C" fn Java_io_github_apoloaitech_apolostudio_RustudioActivity_nativeMouseCapture(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
     action: i32,
@@ -126,7 +126,7 @@ pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeMouseCa
 }
 
 #[no_mangle]
-pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeHardwareMouseDetected(
+pub extern "C" fn Java_io_github_apoloaitech_apolostudio_RustudioActivity_nativeHardwareMouseDetected(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
     active: u8,
@@ -135,7 +135,7 @@ pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeHardwar
 }
 
 #[no_mangle]
-pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativePointerCaptureChanged(
+pub extern "C" fn Java_io_github_apoloaitech_apolostudio_RustudioActivity_nativePointerCaptureChanged(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
     has_capture: u8,
@@ -144,7 +144,7 @@ pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativePointer
 }
 
 #[no_mangle]
-pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeWindowMetrics(
+pub extern "C" fn Java_io_github_apoloaitech_apolostudio_RustudioActivity_nativeWindowMetrics(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
     l: f32,
@@ -157,7 +157,7 @@ pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeWindowM
 }
 
 #[no_mangle]
-pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeInputBlurred(
+pub extern "C" fn Java_io_github_apoloaitech_apolostudio_RustudioActivity_nativeInputBlurred(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
 ) {
@@ -165,7 +165,7 @@ pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeInputBl
 }
 
 #[no_mangle]
-pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeImeEventsDirty(
+pub extern "C" fn Java_io_github_apoloaitech_apolostudio_RustudioActivity_nativeImeEventsDirty(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
 ) {
@@ -173,7 +173,7 @@ pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeImeEven
 }
 
 #[no_mangle]
-pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativePendingOpenDirty(
+pub extern "C" fn Java_io_github_apoloaitech_apolostudio_RustudioActivity_nativePendingOpenDirty(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
 ) {
@@ -181,7 +181,7 @@ pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativePending
 }
 
 #[no_mangle]
-pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeHardwareKeyboardChanged(
+pub extern "C" fn Java_io_github_apoloaitech_apolostudio_RustudioActivity_nativeHardwareKeyboardChanged(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
     active: u8,
@@ -190,7 +190,7 @@ pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeHardwar
 }
 
 #[no_mangle]
-pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeLowMemory(
+pub extern "C" fn Java_io_github_apoloaitech_apolostudio_RustudioActivity_nativeLowMemory(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
 ) {
@@ -198,7 +198,7 @@ pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeLowMemo
 }
 
 #[no_mangle]
-pub extern "C" fn Java_io_github_rippelz_rustudio_RustudioActivity_nativeHasClipboardText(
+pub extern "C" fn Java_io_github_apoloaitech_apolostudio_RustudioActivity_nativeHasClipboardText(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
     has_text: u8,
