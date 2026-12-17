@@ -1,21 +1,26 @@
 <p align="center">
-  <img src="assets/icons/rustudio-256.png" width="128" alt="rustudio icon">
+  <img src="assets/icons/apolo-studio-master.png" width="128" alt="Apolo Studio icon">
 </p>
 
-<h1 align="center">rustudio</h1>
+<h1 align="center">Apolo Studio</h1>
 
 <p align="center">
-  <a href="https://web.rustudio.org"><img src="https://img.shields.io/badge/Web-web.rustudio.org-26bdfd?logo=webassembly&logoColor=white" alt="Open Rustudio Web"></a>
-  <a href="https://web.rustudio.org/mobile"><img src="https://img.shields.io/badge/Mobile-Android%20%26%20iOS-3DDC84?logo=android&logoColor=white" alt="Download Rustudio for Android and iOS"></a>
-  <a href="https://discord.gg/pdVZpADpWr"><img src="https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white" alt="Join the rustudio Discord"></a>
-  <a href="https://ko-fi.com/beebit"><img src="https://img.shields.io/badge/Ko--fi-support%20rustudio-FF5E5B?logo=ko-fi&logoColor=white" alt="Support rustudio on Ko-fi"></a>
+  <a href="https://github.com/apolo-ai-tech/Apolo-Studio/releases"><img src="https://img.shields.io/badge/Android-Download%20APK-3DDC84?logo=android&logoColor=white" alt="Download Apolo Studio for Android"></a>
+  <a href="https://github.com/rustudio-org/rustudio"><img src="https://img.shields.io/badge/Upstream-rustudio-26bdfd?logo=github&logoColor=white" alt="Upstream rustudio repository"></a>
 </p>
 
-**A native Linux, Windows, macOS, Android, iOS & Web Roblox Studio, written in Rust.** Open, edit and save
-Roblox places, press Play and run them with real Luau, physics, characters
-and GUIs, without Wine.
+**Apolo Studio is an optimized Android fork of [rustudio](https://github.com/rustudio-org/rustudio)** — a native Roblox Studio written in Rust. Open, edit and save Roblox places, press Play and run them with real Luau, physics, characters and GUIs, without Wine.
 
-> **Official repository:** [github.com/rustudio-org/rustudio](https://github.com/rustudio-org/rustudio) is the only official source and release page for rustudio. Official mobile builds (Android & iOS) are also linked from [web.rustudio.org/mobile](https://web.rustudio.org/mobile), and the browser build runs at [web.rustudio.org](https://web.rustudio.org). Forks and redistributed builds must comply with the [GPL-3.0 license](LICENSE), preserve copyright attribution, and state any modifications.
+> **Attribution & license:** Apolo Studio is a modified version of rustudio by rippelz and contributors, distributed under the [GPL-3.0 license](LICENSE) with full source in this repository. The upstream [github.com/rustudio-org/rustudio](https://github.com/rustudio-org/rustudio) remains the official source and release page for rustudio itself. Apolo Studio is an independent project, not made, endorsed or supported by Roblox Corporation or by the rustudio team.
+
+## What Apolo Studio changes
+
+- **Crash fix — app closed on startup with Rotation lock on** (upstream issue #184): the saved orientation is now applied only after the first frame is presented, the Java side guards redundant/unsafe orientation requests, and repeated interrupted startups reset the rotation lock to Auto (safe mode) instead of crash-looping.
+- **Crash fix — app closed opening templates on weak GPUs** (upstream issue #136): Android defaults are now tiered by device (RAM + GPU class). Weak phones start at low shading detail (no MSAA), 50%/33% 3D resolution, no bloom/SSAO, 30 FPS and vsync presentation; mid phones get medium defaults; strong phones get full resolution, high detail and 90 FPS instead of the old one-size 50% cap. Legacy PowerVR Rogue Vulkan drivers now fall back to OpenGL ES, and Android memory pressure engages a session quality floor.
+- **Build optimizations:** fat LTO Android profile, per-ABI codegen (generic arm64 baseline, NEON for 32-bit ARM), and signed APKs for both `arm64-v8a` (strong phones) and `armeabi-v7a` (weak/old phones), built and signed by GitHub Actions and published to [Releases](https://github.com/apolo-ai-tech/Apolo-Studio/releases).
+- **New identity:** the app is named **Apolo Studio** (package `io.github.apoloaitech.apolostudio`) with a new sun logo in place of the crab. In-app updates read this fork's releases.
+
+Everything below is the upstream rustudio README, kept for reference.
 
 ![Editing a place in rustudio](docs/images/editor.png)
 

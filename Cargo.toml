@@ -5,7 +5,7 @@ resolver = "2"
 [workspace.package]
 edition = "2021"
 license = "GPL-3.0-only"
-version = "0.11.2"
+version = "1.0.0"
 
 [package]
 name = "rustudio"
@@ -103,9 +103,11 @@ codegen-units = 1
 [profile.release-android]
 inherits = "release"
 opt-level = 3
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
+debug = false
+panic = "unwind"
 
 # Fast optimized web profile for local / Tailscale iteration (scripts/build-web-fast.sh).
 [profile.web-fast]

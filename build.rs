@@ -215,6 +215,15 @@ fn git_sha() {
 }
 
 fn main() {
+    // Apolo Studio: prefer the sun icon when generated (gen-icons.sh), fall
+    // back to the upstream icon so plain `cargo build` still works.
+    let apolo_ico = std::path::Path::new("assets/icons/apolo-studio.ico");
+    let icon_path = if apolo_ico.exists() {
+        "assets/icons/apolo-studio.ico"
+    } else {
+        "assets/icons/rustudio.ico"
+    };
+    println!("cargo:rerun-if-changed=assets/icons/apolo-studio.ico");
     println!("cargo:rerun-if-changed=assets/icons/rustudio.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         // Match Linux/macOS's 8 MiB default main-thread stack size so debug
@@ -228,7 +237,7 @@ fn main() {
         println!("cargo:rustc-link-arg-bins={stack_arg}");
         println!("cargo:rustc-link-arg-tests={stack_arg}");
         winresource::WindowsResource::new()
-            .set_icon("assets/icons/rustudio.ico")
+            .set_icon(icon_path)
             .compile()
             .expect("compile Windows application icon");
     }
