@@ -397,7 +397,7 @@ public class RustudioDocumentsProvider extends DocumentsProvider {
     @Override
     public void deleteDocument(String documentId) throws FileNotFoundException {
         if (ROOT_DOCUMENT_ID.equals(documentId) || findSection(documentId) != null) {
-            throw new FileNotFoundException(Cannot delete top-level Apolo Studio folder: " + documentId);
+            throw new FileNotFoundException("Cannot delete top-level Apolo Studio folder: " + documentId);
         }
         File target = resolveFile(documentId);
         if (!target.exists()) {
@@ -417,7 +417,7 @@ public class RustudioDocumentsProvider extends DocumentsProvider {
     @Override
     public String renameDocument(String documentId, String displayName) throws FileNotFoundException {
         if (ROOT_DOCUMENT_ID.equals(documentId) || findSection(documentId) != null) {
-            throw new FileNotFoundException(Cannot rename top-level Apolo Studio folder: " + documentId);
+            throw new FileNotFoundException("Cannot rename top-level Apolo Studio folder: " + documentId);
         }
         String cleanName = sanitizeName(displayName);
         if (cleanName == null) {
