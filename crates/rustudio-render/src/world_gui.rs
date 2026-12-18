@@ -11,6 +11,44 @@
 
 use egui_wgpu::wgpu;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Apolo Studio: set once a `StagingBelt` write fails (its staging buffer
+/// went invalid after a GPU driver reset / device loss during a heavy
+/// load). wgpu's `write_buffer` panics on the failed map, which used to
+/// crash the whole app; from then on uploads go through
+/// `queue.write_buffer` directly and the belt is left alone.
+static BELT_BROKEN: AtomicBool = AtomicBool::new(false);
+
+/// One staging-belt upload, panic-guarded. Returns false when the belt
+/// failed and the caller should write through the queue instead.
+fn belt_write(
+    staging: &mut wgpu::util::StagingBelt,
+    encoder: &mut wgpu::CommandEncoder,
+    target: &wgpu::Buffer,
+    offset: u64,
+    size: wgpu::BufferSize,
+    data: &[u8],
+) -> bool {
+    if BELT_BROKEN.load(Ordering::Relaxed) {
+        return false;
+    }
+    let ok = rustudio_core::crash::recoverable(|| {
+        staging
+            .write_buffer(encoder, target, offset, size)
+            .copy_from_slice(data);
+    })
+    .is_ok();
+    if !ok {
+        BELT_BROKEN.store(true, Ordering::Relaxed);
+        log::warn!(
+            "staging belt upload failed (GPU buffer invalid after a driver reset?); \
+             switching world-GUI uploads to direct queue writes"
+        );
+    }
+    ok
+}
+
 /// One world-GUI vertex (`BillboardGui` or curved `SurfaceGui`): NDC position,
 /// reverse-Z depth, egui's UV and colour, plus world position, distance, outward
 /// surface normal, and `[sqrt(LightInfluence), Brightness]` so the GPU runs
@@ -1765,14 +1803,16 @@ fn stage(
     encoder: &mut wgpu::CommandEncoder,
     data: &[u8],
 ) {
-    if direct_queue {
+    if direct_queue || BELT_BROKEN.load(Ordering::Relaxed) {
         if !data.is_empty() {
             queue.write_buffer(target, 0, data);
         }
         return;
     }
     if let Some(size) = wgpu::BufferSize::new(data.len() as u64) {
-        staging.write_buffer(encoder, target, 0, size).copy_from_slice(data);
+        if !belt_write(staging, encoder, target, 0, size, data) {
+            queue.write_buffer(target, 0, data);
+        }
     }
 }
 
@@ -3262,10 +3302,10 @@ impl WorldGuiPass {
             let data: &[u8] = bytemuck::cast_slice(&self.surface.pending);
             if let (Some(buf), Some(size)) = (&self.surface.buf, wgpu::BufferSize::new(data.len() as u64)) {
                 let at = (self.surface.write_at * std::mem::size_of::<SurfaceVertex>()) as u64;
-                if direct_queue {
+                if direct_queue || BELT_BROKEN.load(Ordering::Relaxed) {
                     queue.write_buffer(buf, at, data);
-                } else {
-                    self.staging.write_buffer(encoder, buf, at, size).copy_from_slice(data);
+                } else if !belt_write(&mut self.staging, encoder, buf, at, size, data) {
+                    queue.write_buffer(buf, at, data);
                 }
                 self.surface.flushed();
             }
@@ -3273,8 +3313,19 @@ impl WorldGuiPass {
         if surfaces {
             stage(&mut self.staging, queue, direct_queue, &self.places, encoder, bytemuck::cast_slice(&self.surface.places));
         }
-        if !direct_queue {
-            self.staging.finish_and_recall_on_submit(encoder);
+        if !direct_queue && !BELT_BROKEN.load(Ordering::Relaxed) {
+            // Apolo Studio: recalling a belt whose buffer went invalid can
+            // panic inside wgpu too; guard it the same way as the writes.
+            let ok = rustudio_core::crash::recoverable(|| {
+                self.staging.finish_and_recall_on_submit(encoder);
+            })
+            .is_ok();
+            if !ok {
+                BELT_BROKEN.store(true, Ordering::Relaxed);
+                log::warn!(
+                    "staging belt recall failed; switching world-GUI uploads to direct queue writes"
+                );
+            }
         }
         Some(Upload { depth_bg })
     }

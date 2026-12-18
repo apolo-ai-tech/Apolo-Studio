@@ -579,9 +579,16 @@ impl GpuCaps {
     /// WebGPU validation bug) and legacy PowerVR Rogue Vulkan drivers (where
     /// multi-offset staging copies and `map_async` / `vkMapMemory` can trip
     /// `DeviceLost: Out of memory` on first Play/ForceField frame).
+    /// Apolo Studio: also disabled on weak-tier Android Vulkan GPUs (e.g.
+    /// IMG BXM-8-256): during heavy place loads the driver can reset the
+    /// device, the belt's staging buffer goes invalid, and wgpu's
+    /// `write_buffer` then panics on the failed map — crashing the app
+    /// instead of recovering. Direct `queue.write_buffer` uploads are
+    /// stable there.
     pub fn use_world_gui_staging_belt(&self) -> bool {
         !cfg!(target_arch = "wasm32")
             && !(self.backend == wgpu::Backend::Vulkan && is_powervr_rogue_gpu(&self.name))
+            && !(self.backend == wgpu::Backend::Vulkan && android_gpu_tier_for(&self.name) == 1)
     }
 
     /// Multisampled textures the shaders read (the 3D view's MSAA colour,
@@ -1319,7 +1326,7 @@ mod apolo_tier_tests {
         assert_eq!(android_gpu_tier_for("Adreno (TM) 740"), 3);
         assert_eq!(android_gpu_tier_for("Adreno (TM) 830"), 3);
         assert_eq!(android_gpu_tier_for("PowerVR Rogue GE8320"), 1);
-        assert_eq!(android_gpu_tier_for("PowerVR B-Series BXM-8-256"), 2);
+        assert_eq!(android_gpu_tier_for("PowerVR B-Series BXM-8-256"), 1);
         assert_eq!(android_gpu_tier_for("PowerVR DXT-48-1536"), 3);
         assert_eq!(android_gpu_tier_for("Xclipse 940"), 3);
         assert_eq!(android_gpu_tier_for("Some Unknown GPU"), 2);
@@ -1754,7 +1761,15 @@ mod tests {
         };
         assert!(low_vk_caps.tight_bindings());
         assert!(low_vk_caps.use_mesh_pool());
-        assert!(low_vk_caps.use_world_gui_staging_belt());
+        // Apolo Studio: weak-tier Android Vulkan GPUs skip the staging belt
+        // (its buffer goes invalid on driver resets during heavy loads).
+        assert!(!low_vk_caps.use_world_gui_staging_belt());
+
+        let bxm_vk_caps = GpuCaps {
+            name: "IMG BXM-8-256".into(),
+            ..low_vk_caps.clone()
+        };
+        assert!(!bxm_vk_caps.use_world_gui_staging_belt());
 
         let pvr_gl_caps = GpuCaps {
             backend: wgpu::Backend::Gl,
